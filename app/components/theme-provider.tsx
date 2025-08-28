@@ -1,61 +1,103 @@
-'use client';
+"use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import * as React from "react";
 
-type Theme = 'light' | 'dark';
+type Theme = "dark" | "light" | "system";
 
-type ThemeContextType = {
-  theme: Theme;
-  toggleTheme: () => void;
+type ThemeProviderProps = {
+  children: React.ReactNode;
+  defaultTheme?: Theme;
+  storageKey?: string;
 };
 
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+type ThemeProviderState = {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+  systemTheme: "dark" | "light";
+  resolvedTheme: "dark" | "light";
+};
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>('light');
+const initialState: ThemeProviderState = {
+  theme: "system",
+  setTheme: () => null,
+  systemTheme: "light",
+  resolvedTheme: "light",
+};
 
-  useEffect(() => {
-    // Check if user has a theme preference in localStorage
-    const storedTheme = localStorage.getItem('theme') as Theme | null;
-    
-    // Check if user has a system preference
-    const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    
-    // Set theme based on stored preference or system preference
+export const ThemeProviderContext = React.createContext<ThemeProviderState>(initialState);
+
+export function ThemeProvider({
+  children,
+  defaultTheme = "system",
+  storageKey = "alx-polly-theme",
+  ...props
+}: ThemeProviderProps) {
+  const [theme, setTheme] = React.useState<Theme>(defaultTheme);
+  const [systemTheme, setSystemTheme] = React.useState<"dark" | "light">("light");
+  
+  // Initialize theme from localStorage
+  React.useEffect(() => {
+    const storedTheme = localStorage.getItem(storageKey) as Theme | null;
     if (storedTheme) {
       setTheme(storedTheme);
-    } else if (systemPrefersDark) {
-      setTheme('dark');
     }
+  }, [storageKey]);
+
+  // Update system theme based on media query
+  React.useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const updateSystemTheme = () => {
+      setSystemTheme(mediaQuery.matches ? "dark" : "light");
+    };
+    
+    updateSystemTheme();
+    mediaQuery.addEventListener("change", updateSystemTheme);
+    
+    return () => mediaQuery.removeEventListener("change", updateSystemTheme);
   }, []);
 
-  useEffect(() => {
-    // Update document class when theme changes
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    
-    // Store theme preference
-    localStorage.setItem('theme', theme);
-  }, [theme]);
+  // Apply theme to document
+  React.useEffect(() => {
+    const root = window.document.documentElement;
+    root.classList.remove("light", "dark");
 
-  const toggleTheme = () => {
-    setTheme(prevTheme => (prevTheme === 'light' ? 'dark' : 'light'));
+    const resolvedTheme = theme === "system" ? systemTheme : theme;
+    root.classList.add(resolvedTheme);
+    
+    // Update meta theme-color for mobile browsers
+    const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute(
+        "content",
+        resolvedTheme === "dark" ? "#0f172a" : "#ffffff"
+      );
+    }
+  }, [theme, systemTheme]);
+
+  const resolvedTheme = theme === "system" ? systemTheme : theme;
+
+  const value = {
+    theme,
+    setTheme: (theme: Theme) => {
+      localStorage.setItem(storageKey, theme);
+      setTheme(theme);
+    },
+    systemTheme,
+    resolvedTheme,
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, toggleTheme }}>
+    <ThemeProviderContext.Provider {...props} value={value}>
       {children}
-    </ThemeContext.Provider>
+    </ThemeProviderContext.Provider>
   );
 }
 
-export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (context === undefined) {
-    throw new Error('useTheme must be used within a ThemeProvider');
-  }
+export const useTheme = () => {
+  const context = React.useContext(ThemeProviderContext);
+
+  if (context === undefined)
+    throw new Error("useTheme must be used within a ThemeProvider");
+
   return context;
-}
+};
